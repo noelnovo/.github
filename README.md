@@ -182,6 +182,10 @@ the assigned Sonar gate, never an independent hardcoded severity policy. A metri
 `new_` name does not prove SCM-delta semantics; this controller does not compute
 such a delta or change the plugin's fixability heuristic.
 
+When Portfolio adds an executable source file, include its exact LCOV path in
+the profile and release a reviewed controller and reusable-workflow pin before
+changing the caller. Do not omit real coverage records to fit an old pin.
+
 ## Register another product
 
 Review a profile in `security/profiles.json`: immutable repository ID/name,

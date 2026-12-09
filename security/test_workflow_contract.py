@@ -2,7 +2,7 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-CODE_PIN = '55e51eba0db3851786f8928f6eafde1ac2b232fb'
+CODE_PIN = 'a588b72c042e5ae87db7973b53e4daf2c385a954'
 
 
 class WorkflowContractTests(unittest.TestCase):

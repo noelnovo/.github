@@ -63,7 +63,8 @@ class ReconciliationContractTests(unittest.TestCase):
             self.assertTrue(profile['coverage_sources'])
             self.assertTrue(profile['python_sources'])
         sources = self.profiles['864547743']['coverage_sources']
-        for name in ['src/pages/api/contact.ts', 'src/types.d.ts', 'src/data/dataDef.ts']:
+        for name in ['src/pages/api/contact.ts', 'src/types.d.ts', 'src/data/dataDef.ts',
+                     'src/components/Icon/GcorboudIcon.tsx']:
             self.assertIn(name, sources)
 
     def test_python_coverage_extension_stays_in_the_existing_image_artifact(self):
