@@ -24,6 +24,51 @@ external entrypoint. Existing GitHub callers and Prompt's immutable pins remain
 unchanged. Passing unit tests alone is not proof of actual Android CI/Vault/quality
 gate acceptance or release publication.
 
+## Prompt Gateway Rust external root (staged, not activated)
+
+`gitlab/prompt-gateway-rust.yml` is a separate external root for project 10 only.
+It does not import application CI, the generic Python adapter or the old delivery
+file. Preserve the existing immutable project setting until both the app and the
+new root have been reviewed. Publish the controller commit to GitHub first (do
+not squash away the literal `pin`), mirror the wrapper commit to GitLab 34 and
+lint the **merged** MR, protected main and renewal pipelines. Only with separate
+approval set `gitlab/prompt-gateway-rust.yml@downops/github-workflows:<wrapper SHA>`.
+Keep FF-only, successful non-skipped pipelines, Maintainer-only overrides, the
+existing Vault bindings and the shared runner trust boundary. Do not retry a
+pipeline compiled against an obsolete application contract.
+
+* `controller` compiles and tests only the pinned `rust/` crate with its lockfile.
+  Empty workspaces receive the same-pipeline `prompt-ci` executable. The app is
+  fetched as Git objects; no repository hooks, filters or application CI run.
+* `security-build` combines unit/coverage and runtime E2E checks. The app's
+  `security-coverage` Docker target must run locked Rust tests with real line
+  instrumentation and the browser suite. Export `/rust.lcov` and `/lcov.info`;
+  cover every `rust/src/**/*.rs` and `app/static/token.js`. The final image must
+  serve port 8000. Smoke checks exercise health and unauthenticated failures.
+  Only Docker build context data enters the build, not job credentials.
+* `security-output/` contains `bom.json` (full Syft runtime CycloneDX plus Cargo
+  lock registry packages, including test/platform dependencies), `receipt.json`,
+  `lcov.info`, `rust.lcov` and, on protected pushes only, `runtime.tar`. Reports
+  are limited to 2 MiB each, BOM to 16 MiB and image archive to 512 MiB. Confirm
+  GitLab artifact limits before rollout. Syft must detect cargo-auditable Rust
+  packages before lock supplementation. No source-controlled scanner properties.
+* `security` serializes analysis, validates the receipt and current candidate,
+  uses the four existing instance-004 records, waits for DT, reconciles plugin
+  settings and requires the exact CE analysis and configured DT measures. It
+  checks file-level Rust and JS coverage between exact analysis/revision reads
+  (`project_analyses/search` and `measures/component_tree`, max 500 files). Verify
+  the installed Rust analyzer imports coverage and indexes all production paths
+  on a real candidate; never compensate for missing data by lowering thresholds.
+* Protected main `build` publishes the digest-bound image without rebuilding,
+  using the existing Harbor CI Vault reader and only the immutable VERSION-SHA8
+  tag. `deploy` separately validates its GitOps JWT context and narrow service
+  lease, revokes before Git, writes only `k8s/app.yaml` and requests Argo refresh.
+  Verify the final revision, registry/Pod digests and Ready status independently.
+  Protected renewal runs only `controller` and `vault_token_renew_only`.
+
+Run `cargo test --locked --all-targets` in `rust/`. Local tests do not prove
+GitLab admission, runner isolation, scanner imports, publication or rollout.
+
 ## Prompt GitLab deploy override
 
 `gitlab/prompt-gateway.yml` still includes the frozen Prompt delivery configuration
