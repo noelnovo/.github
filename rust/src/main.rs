@@ -163,11 +163,34 @@ fn run(q: &mut Command, input: &[u8]) -> Result<Vec<u8>> {
     let mut child = q
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()?;
     let sent = child.stdin.take().context("stdin")?.write_all(input);
     let o = child.wait_with_output()?;
     sent?;
+    if !o.status.success() {
+        // Never forward raw command output, candidate prose or environment values.
+        let text = String::from_utf8_lossy(&o.stderr).to_ascii_lowercase();
+        let category = [
+            "no space left",
+            "timeout",
+            "connection refused",
+            "no such host",
+            "failed to resolve",
+            "error: could not compile",
+            "checksum",
+            "exit code: 137",
+            "certificate",
+            "failed to solve",
+            "failed to fetch",
+            "unauthorized",
+            "not found",
+        ]
+        .into_iter()
+        .find(|item| text.contains(*item))
+        .unwrap_or("unclassified");
+        eprintln!("Command failed: {category}");
+    }
     ensure!(o.status.success() && o.stdout.len() <= 16 * 1024 * 1024);
     Ok(o.stdout)
 }

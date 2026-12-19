@@ -173,6 +173,7 @@ fn smoke() -> Result<()> {
     result
 }
 pub fn build(src: &Path, id: &V, mr: bool) -> Result<()> {
+    println!("Prompt stage: coverage-build");
     fs::create_dir(OUT)?;
     let ctx = src.to_str().context("path")?;
     let label = format!("org.opencontainers.image.revision={}", field(id, "head")?);
@@ -184,13 +185,17 @@ pub fn build(src: &Path, id: &V, mr: bool) -> Result<()> {
         "prompt-coverage",
         ctx,
     ])?;
+    println!("Prompt stage: coverage-reports");
     dock(&["create", "--name", "coverage", "prompt-coverage", "/unused"])?;
     for n in ["lcov.info", "rust.lcov"] {
         dock(&["cp", &format!("coverage:/{n}"), &format!("{OUT}/{n}")])?;
     }
     dock(&["rm", "coverage"])?;
+    println!("Prompt stage: release-build");
     dock(&["build", "--label", &label, "-t", IMAGE, ctx])?;
+    println!("Prompt stage: runtime-smoke");
     smoke()?;
+    println!("Prompt stage: runtime-sbom");
     let raw = dock(&[
         "run",
         "--rm",
@@ -203,6 +208,7 @@ pub fn build(src: &Path, id: &V, mr: bool) -> Result<()> {
         "-o",
         "cyclonedx-json",
     ])?;
+    println!("Prompt stage: cargo-sbom");
     let mut bom: V = serde_json::from_slice(&raw)?;
     ensure!(components(&mut bom)?.iter().any(|x| {
         x["purl"]
@@ -214,6 +220,7 @@ pub fn build(src: &Path, id: &V, mr: bool) -> Result<()> {
     if !mr {
         dock(&["save", "-o", TAR, IMAGE])?;
     }
+    println!("Prompt stage: coverage-verify");
     let (_, receipt) = artifacts(src, id, mr, false)?;
     fs::write(
         "security-output/receipt.json",
