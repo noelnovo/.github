@@ -42,7 +42,7 @@ controller:
       ulimit -c 0
       unset VAULT_TOKEN GITOPS_PUSH_TOKEN CI_JOB_TOKEN
       apk add --no-cache ca-certificates git musl-dev >/dev/null
-      pin=5fba730d355f1fc125bb6319d880df5ff69f7ee0
+      pin=c10ad1407c7862c47b739b438f5ebbe576e7bbad
       control=$(mktemp -d)
       trap 'rm -rf "$control"' EXIT
       trusted() {
