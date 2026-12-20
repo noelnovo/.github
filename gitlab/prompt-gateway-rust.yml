@@ -1,0 +1,137 @@
+# Project 10 external root only. No application-controlled includes or job scripts.
+stages: [control, test, security, build, deploy]
+workflow:
+  rules:
+    - if: '$CI_PROJECT_ID != "10" || $CI_PROJECT_PATH != "downops/prompt-gateway"'
+      when: never
+    - if: '$VAULT_RENEW_ONLY == "1" && $CI_COMMIT_REF_PROTECTED == "true"'
+    - if: '$VAULT_RENEW_ONLY == "1"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true"'
+
+variables:
+  GIT_STRATEGY: empty
+  GIT_SUBMODULE_STRATEGY: none
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  DOCKER_TLS_VERIFY: ""
+  DOCKER_CERT_PATH: ""
+
+default:
+  image: docker:27-cli
+  cache: []
+  interruptible: false
+  before_script:
+    - |
+      set -eu
+      set +x
+      ulimit -c 0
+      unset GITOPS_PUSH_TOKEN
+      apk add --no-cache coreutils ca-certificates git >/dev/null
+      test -x ./prompt-ci
+
+controller:
+  image: rust:1-alpine
+  stage: control
+  before_script: []
+  script:
+    - |
+      set -eu
+      set +x
+      ulimit -c 0
+      unset VAULT_TOKEN GITOPS_PUSH_TOKEN CI_JOB_TOKEN
+      apk add --no-cache ca-certificates git musl-dev >/dev/null
+      pin=c10ad1407c7862c47b739b438f5ebbe576e7bbad
+      control=$(mktemp -d)
+      trap 'rm -rf "$control"' EXIT
+      trusted() {
+        env -i PATH="$PATH" HOME="$control" CARGO_HOME="$control/cargo" RUSTUP_HOME="$RUSTUP_HOME" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1 "$@"
+      }
+      control_git() {
+        trusted git -C "$control" -c core.hooksPath=/dev/null -c http.followRedirects=false -c http.sslVerify=true "$@"
+      }
+      control_git init -q --template=
+      control_git fetch -q --no-tags --depth=1 https://github.com/noelnovo/.github.git "$pin"
+      control_git checkout -q --detach FETCH_HEAD
+      test "$(control_git rev-parse HEAD)" = "$pin"
+      trusted cargo test --manifest-path "$control/rust/Cargo.toml" --locked --all-targets -j 2 --profile dev --config profile.dev.debug=0
+      trusted cargo build --manifest-path "$control/rust/Cargo.toml" --locked -j 2 --config profile.dev.debug=0
+      cp "$control/rust/target/debug/prompt-ci" ./prompt-ci
+  artifacts:
+    expire_in: 1 day
+    paths: [prompt-ci]
+
+.docker:
+  services:
+    - name: docker:27-dind
+      command: ["--tls=false"]
+  rules:
+    - if: '$VAULT_RENEW_ONLY == "1"'
+      when: never
+    - when: on_success
+
+security-build:
+  extends: .docker
+  stage: test
+  needs: [controller]
+  script:
+    - unset VAULT_TOKEN VAULT_ID_TOKEN VAULT_GITOPS_ID_TOKEN
+    - ./prompt-ci build
+  artifacts:
+    name: security-$CI_PIPELINE_ID-$CI_COMMIT_SHA
+    expire_in: 1 day
+    paths:
+      - security-output/bom.json
+      - security-output/receipt.json
+      - security-output/lcov.info
+      - security-output/rust.lcov
+      - security-output/runtime.tar
+
+security:
+  extends: .docker
+  stage: security
+  resource_group: sonarqube-dtrack-$CI_PROJECT_ID
+  needs: [controller, security-build]
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.int.downops.win
+  script:
+    - unset VAULT_TOKEN
+    - ./prompt-ci scan
+
+build:
+  extends: .docker
+  stage: build
+  needs:
+    - controller
+    - security-build
+    - job: security
+      artifacts: false
+  rules: &release
+    - if: '$VAULT_RENEW_ONLY == "1"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true"'
+  script: ["./prompt-ci publish"]
+
+deploy:
+  stage: deploy
+  needs:
+    - controller
+    - job: build
+      artifacts: false
+  rules: *release
+  id_tokens:
+    VAULT_GITOPS_ID_TOKEN:
+      aud: https://vault.downops.win/prompt-gitops
+  script:
+    - unset VAULT_TOKEN
+    - ./prompt-ci deploy
+
+vault_token_renew_only:
+  stage: test
+  needs: [controller]
+  resource_group: vault-token-renew
+  rules:
+    - if: '$VAULT_RENEW_ONLY == "1" && $CI_COMMIT_REF_PROTECTED == "true"'
+  script: ["./prompt-ci renew"]
